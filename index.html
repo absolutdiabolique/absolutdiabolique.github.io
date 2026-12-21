@@ -1,0 +1,532 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Absolut Diabolique</title>
+<meta name="description" content="Absolut Diabolique.">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><circle cx='50' cy='50' r='48'/></svg>">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@400;500;800&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #ffffff;
+    --ink: #0a0a0a;
+    --muted: #6b6b6b;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #000000;
+      --ink: #f5f5f5;
+      --muted: #8a8a8a;
+    }
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  html, body {
+    height: 100%;
+    overflow: hidden;
+    overscroll-behavior: none;
+    touch-action: none;
+    background: var(--bg);
+  }
+
+  body {
+    font-family: 'Inter Tight', system-ui, -apple-system, sans-serif;
+    color: var(--ink);
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-tap-highlight-color: transparent;
+    -webkit-touch-callout: none;
+  }
+
+  .stage {
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: clamp(16px, 3vh, 32px);
+    padding: 24px 16px;
+    text-align: center;
+  }
+
+  /* ---------- physics bodies ---------- */
+  .b { cursor: grab; }
+
+  .b.live {
+    position: fixed !important;
+    left: 0 !important;
+    top: 0 !important;
+    margin: 0 !important;
+    z-index: 10;
+    will-change: transform;
+  }
+
+  body.grabbing, body.grabbing * { cursor: grabbing !important; }
+
+  .word { display: inline-block; white-space: nowrap; }
+
+  .ch { display: inline-block; line-height: .9; }
+
+  .big {
+    font-weight: 800;
+    letter-spacing: -.045em;
+  }
+
+  .title {
+    font-size: clamp(48px, 13.5vw, 210px);
+    font-weight: 800;
+  }
+
+  .title .word { display: block; }
+
+  .sub {
+    font-size: clamp(12px, 1.3vw, 16px);
+    font-weight: 500;
+    letter-spacing: .18em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+
+  .btns { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
+
+  .btn {
+    display: inline-block;
+    font: inherit;
+    font-size: clamp(13px, 1.2vw, 15px);
+    font-weight: 500;
+    padding: .8em 1.5em;
+    border: 1.5px solid var(--ink);
+    border-radius: 999px;
+    background: var(--bg);
+    color: var(--ink);
+    text-decoration: none;
+    -webkit-user-drag: none;
+    transition: background-color .15s, color .15s;
+  }
+
+  .btn.solid,
+  .btn:hover,
+  .btn:focus-visible { background: var(--ink); color: var(--bg); outline: none; }
+
+  .btn.solid:hover,
+  .btn.solid:focus-visible { background: var(--bg); color: var(--ink); }
+
+  .note {
+    font-size: clamp(11px, 1vw, 13px);
+    color: var(--muted);
+    white-space: nowrap;
+  }
+
+  /* ---------- fx ---------- */
+  .ring {
+    position: fixed;
+    width: 20px;
+    height: 20px;
+    margin: -10px 0 0 -10px;
+    z-index: 40;
+    border-radius: 50%;
+    border: 1.5px solid var(--ink);
+    pointer-events: none;
+    animation: ring .7s cubic-bezier(.1, .8, .3, 1) forwards;
+  }
+
+  @keyframes ring {
+    from { transform: scale(0); opacity: 1; }
+    to { transform: scale(var(--s, 40)); opacity: 0; }
+  }
+
+  .shake { animation: shake .35s cubic-bezier(.36, .07, .19, .97); }
+
+  @keyframes shake {
+    20%, 80% { transform: translate(3px, -2px); }
+    40%, 60% { transform: translate(-5px, 3px); }
+  }
+
+  .fade { transition: opacity .4s; opacity: 0 !important; }
+</style>
+</head>
+<body>
+
+<main class="stage">
+  <h1 class="title" data-split="big" aria-label="Absolut Diabolique">ABSOLUT DIABOLIQUE</h1>
+
+  <p class="sub" data-split>handle with care</p>
+
+  <nav class="btns">
+    <a class="btn b" data-round="pill" href="https://github.com/absolutdiabolique" target="_blank" rel="noopener" draggable="false">GitHub ↗</a>
+    <button class="btn b" data-round="pill" data-action="unspill">Reassemble</button>
+    <button class="btn solid b" data-round="pill" data-action="boom">Do not press</button>
+  </nav>
+
+  <p class="note b">Drag, fling, type, or double-tap empty space</p>
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/matter-js/0.19.0/matter.min.js"></script>
+<script>
+(() => {
+  // Split text into one span per letter, so every glyph gets its own body.
+  for (const el of document.querySelectorAll('[data-split]')) {
+    const extra = el.dataset.split;
+    const words = el.textContent.trim().split(/\s+/);
+    el.textContent = '';
+    words.forEach((w, i) => {
+      const word = document.createElement('span');
+      word.className = 'word';
+      word.setAttribute('aria-hidden', 'true');
+      for (const ch of w) {
+        const s = document.createElement('span');
+        s.className = 'ch b ' + extra;
+        s.textContent = ch;
+        word.appendChild(s);
+      }
+      el.appendChild(word);
+      if (i < words.length - 1) el.appendChild(document.createTextNode(' '));
+    });
+  }
+
+  if (!window.Matter) return; // no physics, page stays readable
+
+  const { Engine, Bodies, Body, Composite, Constraint, Events, Query, Vector } = Matter;
+  const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const TAU = Math.PI * 2;
+  const rand = (a, b) => a + Math.random() * (b - a);
+
+  const engine = Engine.create({ gravity: { x: 0, y: 1.25 }, positionIterations: 10, velocityIterations: 8 });
+  const world = engine.world;
+
+  // Walls: floor at the bottom edge, tall side walls, open sky.
+  let W = innerWidth, H = innerHeight;
+  const T = 400;
+  const floor = Bodies.rectangle(0, 0, 20000, T, { isStatic: true, friction: .9 });
+  const wallL = Bodies.rectangle(0, 0, T, 10000, { isStatic: true });
+  const wallR = Bodies.rectangle(0, 0, T, 10000, { isStatic: true });
+  Composite.add(world, [floor, wallL, wallR]);
+  function placeWalls() {
+    W = innerWidth; H = innerHeight;
+    Body.setPosition(floor, { x: W / 2, y: H + T / 2 });
+    Body.setPosition(wallL, { x: -T / 2, y: H / 2 - 3000 });
+    Body.setPosition(wallR, { x: W + T / 2, y: H / 2 - 3000 });
+  }
+  placeWalls();
+  addEventListener('resize', placeWalls);
+
+  const items = [];
+  const spawned = [];
+
+  function measure(el) {
+    const r = el.getBoundingClientRect();
+    return { x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width, h: r.height };
+  }
+
+  function addItem(el, m, spawn = false) {
+    const { x, y, w, h } = m;
+    const ds = el.dataset;
+    const opts = { restitution: .55, friction: .3, frictionAir: .012, density: .0016 };
+    let body;
+    if (el.classList.contains('ch')) {
+      body = Bodies.rectangle(x, y, w * .86, h * .8, { ...opts, chamfer: { radius: Math.min(w, h) * .22 } });
+    } else {
+      const radius = ds.round === 'pill' ? h * .46 : Math.min(w, h) * .2;
+      body = Bodies.rectangle(x, y, w, h, { ...opts, chamfer: { radius } });
+    }
+
+    // s/sv drive the jelly squash: s > 0 squashes along angle n, s < 0 stretches.
+    const it = { el, body, w, h, s: 0, sv: 0, n: 0, spawn, home: spawn ? null : { x, y, a: 0 } };
+    body.plugin.item = it;
+    el.style.width = w + 'px';
+    el.style.height = h + 'px';
+    el.classList.add('live');
+    Composite.add(world, body);
+    items.push(it);
+    render(it);
+    return it;
+  }
+
+  function removeItem(it) {
+    Composite.remove(world, it.body);
+    items.splice(items.indexOf(it), 1);
+    const i = spawned.indexOf(it);
+    if (i > -1) spawned.splice(i, 1);
+    it.el.classList.add('fade');
+    setTimeout(() => it.el.remove(), 420);
+  }
+
+  function render(it) {
+    const b = it.body;
+    const x = b.position.x - it.w / 2, y = b.position.y - it.h / 2;
+    it.el.style.transform =
+      `translate3d(${x.toFixed(2)}px,${y.toFixed(2)}px,0) rotate(${it.n.toFixed(4)}rad) ` +
+      `scale(${(1 - it.s).toFixed(4)},${(1 + it.s).toFixed(4)}) rotate(${(b.angle - it.n).toFixed(4)}rad)`;
+  }
+
+  // Impacts squash both bodies along the contact normal.
+  Events.on(engine, 'collisionStart', e => {
+    for (const pair of e.pairs) {
+      const A = pair.bodyA.parent, B = pair.bodyB.parent;
+      const vA = Body.getVelocity(A), vB = Body.getVelocity(B);
+      const nrm = pair.collision.normal;
+      const vn = Math.abs((vA.x - vB.x) * nrm.x + (vA.y - vB.y) * nrm.y);
+      if (vn < 1.2) continue;
+      const kick = Math.min(.17, vn * .012);
+      const ang = Math.atan2(nrm.y, nrm.x);
+      for (const bd of [A, B]) {
+        const it = bd.plugin.item;
+        if (!it) continue;
+        it.n = ang;
+        it.sv += kick;
+      }
+    }
+  });
+
+  function springs(f) {
+    for (const it of items) {
+      const v = Body.getVelocity(it.body);
+      const speed = Math.hypot(v.x, v.y);
+      let target = 0;
+      // Stretch along the direction of travel when flying fast.
+      if (speed > 9 && Math.abs(it.s) < .05 && !(drag && drag.bodyB === it.body)) {
+        it.n = Math.atan2(v.y, v.x);
+        target = -Math.min(.16, (speed - 9) * .01);
+      }
+      it.sv += (-.2 * (it.s - target) - .14 * it.sv) * f;
+      it.s += it.sv * f;
+      if (it.s > .45) { it.s = .45; it.sv = 0; }
+      if (it.s < -.32) { it.s = -.32; it.sv = 0; }
+    }
+  }
+
+  // ---------- modes: free fall, or flying back home ----------
+  let mode = 'free', modeT = 0;
+
+  function unspill() {
+    if (mode !== 'free') return;
+    release();
+    mode = 'home';
+    modeT = performance.now();
+    for (const it of [...items]) {
+      if (it.spawn) { removeItem(it); continue; }
+      it.from = { x: it.body.position.x, y: it.body.position.y, a: it.body.angle };
+      it.delay = rand(0, .35);
+      it.body.collisionFilter.mask = 0;
+    }
+  }
+
+  const ease = t => 1 - Math.pow(1 - t, 4);
+
+  function stepHome(now) {
+    const t = (now - modeT) / 1000;
+    for (const it of items) {
+      const p = ease(Math.min(1, Math.max(0, (t - it.delay) / .9)));
+      const { from, home } = it;
+      const da = ((home.a - from.a) % TAU + TAU * 1.5) % TAU - Math.PI;
+      Body.setPosition(it.body, { x: from.x + (home.x - from.x) * p, y: from.y + (home.y - from.y) * p });
+      Body.setAngle(it.body, from.a + da * p);
+      Body.setVelocity(it.body, { x: 0, y: 0 });
+      Body.setAngularVelocity(it.body, 0);
+    }
+    if (t > 2.1) {
+      mode = 'free';
+      for (const it of items) {
+        it.body.collisionFilter.mask = 0xFFFFFFFF;
+        Body.setVelocity(it.body, { x: rand(-1, 1), y: rand(-2, 0) });
+        Body.setAngularVelocity(it.body, rand(-.03, .03));
+      }
+    }
+  }
+
+  function keepInBounds() {
+    for (const it of items) {
+      const b = it.body, p = b.position;
+      if (p.y > H + 300 || p.x < -300 || p.x > W + 300) {
+        Body.setPosition(b, { x: rand(40, W - 40), y: -80 });
+        Body.setVelocity(b, { x: 0, y: 0 });
+      }
+      const v = Body.getVelocity(b), sp = Math.hypot(v.x, v.y);
+      if (sp > 45) Body.setVelocity(b, { x: v.x / sp * 45, y: v.y / sp * 45 });
+    }
+  }
+
+  // ---------- main loop ----------
+  let last = 0;
+  function tick(now) {
+    const dt = Math.min(33, now - last || 16.67);
+    last = now;
+    const n = Math.ceil(dt / 16.67);
+    for (let i = 0; i < n; i++) {
+      if (mode === 'home') stepHome(now);
+      else keepInBounds();
+      Engine.update(engine, dt / n);
+    }
+    springs(dt / 16.67);
+    for (const it of items) render(it);
+    requestAnimationFrame(tick);
+  }
+
+  // ---------- fx ----------
+  function shake() {
+    if (reduceMotion) return;
+    document.body.classList.remove('shake');
+    void document.body.offsetWidth;
+    document.body.classList.add('shake');
+  }
+
+  function ring(x, y, radius) {
+    const r = document.createElement('div');
+    r.className = 'ring';
+    r.style.left = x + 'px';
+    r.style.top = y + 'px';
+    r.style.setProperty('--s', (radius / 10).toFixed(1));
+    document.body.appendChild(r);
+    setTimeout(() => r.remove(), 750);
+  }
+
+  function detonate(x, y, power, radius) {
+    if (mode !== 'free') return;
+    for (const it of items) {
+      const b = it.body;
+      const d = Vector.sub(b.position, { x, y });
+      const dist = Math.max(20, Vector.magnitude(d));
+      if (dist > radius) continue;
+      const f = (1 - dist / radius) * power;
+      const dir = Vector.normalise(d);
+      const v = Body.getVelocity(b);
+      Body.setVelocity(b, { x: v.x + dir.x * f, y: v.y + dir.y * f - f * .4 });
+      Body.setAngularVelocity(b, Body.getAngularVelocity(b) + rand(-1, 1) * f * .012);
+      it.n = Math.atan2(dir.y, dir.x);
+      it.sv += Math.min(.2, f * .012);
+    }
+    ring(x, y, radius);
+    shake();
+  }
+
+  // ---------- typing drops letters ----------
+  function spawnChar(ch) {
+    if (mode !== 'free') return;
+    const el = document.createElement('span');
+    el.className = 'ch b big';
+    el.textContent = ch;
+    el.style.fontSize = rand(50, 120).toFixed(0) + 'px';
+    el.style.position = 'fixed';
+    el.style.visibility = 'hidden';
+    document.body.appendChild(el);
+    const r = el.getBoundingClientRect();
+    el.style.visibility = '';
+    const it = addItem(el, { x: rand(r.width, W - r.width), y: -r.height, w: r.width, h: r.height }, true);
+    Body.setVelocity(it.body, { x: rand(-3, 3), y: rand(2, 6) });
+    Body.setAngularVelocity(it.body, rand(-.15, .15));
+    spawned.push(it);
+    while (spawned.length > 140) removeItem(spawned[0]);
+  }
+
+  // ---------- pointer: grab, fling, double-tap the void ----------
+  let drag = null, downAt = null, moved = 0, suppressClick = false, lastTap = { t: 0, x: 0, y: 0 };
+
+  addEventListener('pointerdown', e => {
+    if (e.button > 0 || mode !== 'free') return;
+    const p = { x: e.clientX, y: e.clientY };
+    downAt = p;
+    moved = 0;
+    const hit = Query.point(items.map(i => i.body), p)[0];
+    if (hit) {
+      e.preventDefault();
+      drag = Constraint.create({
+        pointA: p, bodyB: hit, pointB: Vector.sub(p, hit.position),
+        stiffness: .22, damping: .08, length: 0,
+      });
+      Composite.add(world, drag);
+      document.body.classList.add('grabbing');
+      hit.plugin.item.sv -= .1;
+      return;
+    }
+    const now = performance.now();
+    if (now - lastTap.t < 340 && Math.hypot(p.x - lastTap.x, p.y - lastTap.y) < 40) {
+      detonate(p.x, p.y, 34, Math.max(380, Math.min(W, H) * .7));
+      lastTap.t = 0;
+    } else {
+      lastTap = { t: now, x: p.x, y: p.y };
+    }
+  }, { passive: false });
+
+  addEventListener('pointermove', e => {
+    if (!downAt) return;
+    const p = { x: e.clientX, y: e.clientY };
+    moved = Math.max(moved, Math.hypot(p.x - downAt.x, p.y - downAt.y));
+    if (drag) drag.pointA = p;
+  });
+
+  function release() {
+    if (drag) {
+      Composite.remove(world, drag);
+      drag = null;
+      document.body.classList.remove('grabbing');
+      if (moved > 6) {
+        suppressClick = true;
+        setTimeout(() => { suppressClick = false; }, 80);
+      }
+    }
+    downAt = null;
+  }
+  addEventListener('pointerup', release);
+  addEventListener('pointercancel', release);
+  addEventListener('blur', release);
+
+  // A drag that ends on a button shouldn't count as a click.
+  addEventListener('click', e => {
+    if (suppressClick) { e.preventDefault(); e.stopPropagation(); suppressClick = false; }
+  }, true);
+  addEventListener('dragstart', e => e.preventDefault());
+
+  for (const btn of document.querySelectorAll('[data-action]')) {
+    btn.addEventListener('click', () => {
+      if (btn.dataset.action === 'unspill') unspill();
+      if (btn.dataset.action === 'boom') {
+        const it = items.find(i => i.el === btn);
+        const p = it ? it.body.position : { x: W / 2, y: H / 2 };
+        detonate(p.x, p.y, 52, Math.max(W, H));
+      }
+    });
+  }
+
+  addEventListener('keydown', e => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    const focusedControl = document.activeElement && document.activeElement.matches('a, button');
+    if (e.key === 'Escape') return unspill();
+    if (focusedControl && (e.key === 'Enter' || e.key === ' ')) return;
+    if (e.key === 'Enter') { e.preventDefault(); return detonate(W / 2, H, 42, Math.max(W, H) * 1.1); }
+    if (e.key.length === 1 && e.key !== ' ') { e.preventDefault(); spawnChar(e.key); }
+  });
+
+  // ---------- spill ----------
+  const fontsReady = Promise.race([
+    document.fonts ? document.fonts.ready : Promise.resolve(),
+    new Promise(r => setTimeout(r, 1800)),
+  ]);
+
+  fontsReady.then(() => {
+    // Measure everything before lifting anything, so the layout doesn't shift under us.
+    const els = [...document.querySelectorAll('.stage .b')];
+    const rects = els.map(measure);
+    els.forEach((el, i) => addItem(el, rects[i]));
+    engine.gravity.y = 0;
+
+    setTimeout(() => {
+      engine.gravity.y = 1.25;
+      for (const it of items) {
+        Body.setVelocity(it.body, { x: rand(-1.5, 1.5), y: rand(-2.5, .5) });
+        Body.setAngularVelocity(it.body, rand(-.05, .05));
+      }
+    }, 350);
+
+    requestAnimationFrame(t => { last = t; requestAnimationFrame(tick); });
+  });
+})();
+</script>
+</body>
+</html>
