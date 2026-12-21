@@ -45,16 +45,51 @@
     -webkit-touch-callout: none;
   }
 
-  .stage {
-    height: 100%;
+  /* ---------- tabs ---------- */
+  .tabs {
+    position: fixed;
+    top: max(16px, env(safe-area-inset-top));
+    left: 50%;
+    translate: -50% 0;
+    z-index: 30;
+    display: flex;
+    padding: 4px;
+    border: 1.5px solid var(--ink);
+    border-radius: 999px;
+    background: var(--bg);
+  }
+
+  .tabs a {
+    font-size: 14px;
+    font-weight: 500;
+    padding: .55em 1.2em;
+    border-radius: 999px;
+    color: var(--ink);
+    text-decoration: none;
+    transition: background-color .2s, color .2s;
+  }
+
+  .tabs a[aria-selected="true"] { background: var(--ink); color: var(--bg); }
+  .tabs a:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+
+  /* ---------- pages ---------- */
+  .page {
+    position: absolute;
+    inset: 0;
     display: flex;
     flex-direction: column;
     align-items: center;
     justify-content: center;
     gap: clamp(16px, 3vh, 32px);
-    padding: 24px 16px;
+    padding: 80px 16px 24px;
     text-align: center;
   }
+
+  .projects { visibility: hidden; }
+
+  /* Without physics, tabs just swap pages. */
+  body:not(.physics)[data-tab="projects"] .overview { display: none; }
+  body:not(.physics)[data-tab="projects"] .projects { visibility: visible; }
 
   /* ---------- physics bodies ---------- */
   .b { cursor: grab; }
@@ -65,8 +100,12 @@
     top: 0 !important;
     margin: 0 !important;
     z-index: 10;
+    visibility: visible;
     will-change: transform;
   }
+
+  .b.leaving { opacity: 0; pointer-events: none; transition: opacity .75s ease-in; }
+  .b.gone { visibility: hidden !important; opacity: 0 !important; pointer-events: none; }
 
   body.grabbing, body.grabbing * { cursor: grabbing !important; }
 
@@ -124,6 +163,59 @@
     white-space: nowrap;
   }
 
+  /* ---------- project card ---------- */
+  .card {
+    position: relative;
+    display: block;
+    width: min(720px, 86vw);
+    aspect-ratio: 16 / 10;
+    border: 1.5px solid var(--ink);
+    border-radius: 18px;
+    overflow: hidden;
+    background: #fff;
+    color: var(--ink);
+    text-decoration: none;
+    -webkit-user-drag: none;
+  }
+
+  .card img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: top center;
+    pointer-events: none;
+  }
+
+  .card-cap {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    display: flex;
+    align-items: baseline;
+    gap: 12px;
+    padding: 14px 18px;
+    border-top: 1.5px solid var(--ink);
+    background: var(--bg);
+    text-align: left;
+    transition: opacity .25s;
+  }
+
+  .card-name { font-size: clamp(16px, 1.8vw, 20px); font-weight: 800; letter-spacing: -.02em; }
+  .card-desc { flex: 1; font-size: clamp(11px, 1.1vw, 14px); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .card-open { font-size: clamp(12px, 1.1vw, 14px); font-weight: 500; white-space: nowrap; }
+
+  .card:focus-visible { outline: 2px solid var(--ink); outline-offset: 4px; }
+
+  /* With WebGL the card is drawn as a fluid mesh; the link stays on top, invisible, for clicks and focus. */
+  .mesh { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 11; pointer-events: none; }
+  .card.meshed { opacity: 0 !important; z-index: 12; }
+  .card.meshed:focus-visible { opacity: 1 !important; }
+
+  .card.opening { z-index: 200; cursor: default; }
+  .card.opening .card-cap { opacity: 0; }
+
   /* ---------- fx ---------- */
   .ring {
     position: fixed;
@@ -152,9 +244,14 @@
   .fade { transition: opacity .4s; opacity: 0 !important; }
 </style>
 </head>
-<body>
+<body data-tab="overview">
 
-<main class="stage">
+<nav class="tabs" role="tablist" aria-label="Sections">
+  <a href="#overview" role="tab" data-tab="overview" aria-selected="true">Overview</a>
+  <a href="#projects" role="tab" data-tab="projects" aria-selected="false">Projects</a>
+</nav>
+
+<main class="page overview" role="tabpanel" aria-label="Overview">
   <h1 class="title" data-split="big" aria-label="Absolut Diabolique">ABSOLUT DIABOLIQUE</h1>
 
   <p class="sub" data-split>handle with care</p>
@@ -168,9 +265,30 @@
   <p class="note b">Drag, fling, type, or double-tap empty space</p>
 </main>
 
+<section class="page projects" role="tabpanel" aria-label="Projects">
+  <a class="card b" data-card href="/treejs/" draggable="false">
+    <img src="previews/treejs.jpg" alt="Preview of the treejs project page" draggable="false">
+    <span class="card-cap">
+      <span class="card-name">treejs</span>
+      <span class="card-desc">Procedural trees and landscapes for three.js</span>
+      <span class="card-open">Open ↗</span>
+    </span>
+  </a>
+</section>
+
 <script src="https://cdnjs.cloudflare.com/ajax/libs/matter-js/0.19.0/matter.min.js"></script>
 <script>
 (() => {
+  const tabFromHash = () => (location.hash === '#projects' ? 'projects' : 'overview');
+
+  function setTabUI(t) {
+    document.body.dataset.tab = t;
+    for (const a of document.querySelectorAll('.tabs a')) {
+      a.setAttribute('aria-selected', a.dataset.tab === t ? 'true' : 'false');
+    }
+  }
+  setTabUI(tabFromHash());
+
   // Split text into one span per letter, so every glyph gets its own body.
   for (const el of document.querySelectorAll('[data-split]')) {
     const extra = el.dataset.split;
@@ -191,9 +309,14 @@
     });
   }
 
-  if (!window.Matter) return; // no physics, page stays readable
+  if (!window.Matter) {
+    // No physics: tabs still swap pages through CSS.
+    addEventListener('hashchange', () => setTabUI(tabFromHash()));
+    return;
+  }
+  document.body.classList.add('physics');
 
-  const { Engine, Bodies, Body, Composite, Constraint, Events, Query, Vector } = Matter;
+  const { Engine, Bodies, Body, Composite, Constraint, Query, Vector } = Matter;
   const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const TAU = Math.PI * 2;
   const rand = (a, b) => a + Math.random() * (b - a);
@@ -213,19 +336,23 @@
     Body.setPosition(floor, { x: W / 2, y: H + T / 2 });
     Body.setPosition(wallL, { x: -T / 2, y: H / 2 - 3000 });
     Body.setPosition(wallR, { x: W + T / 2, y: H / 2 - 3000 });
+    if (mesh) mesh.resize();
   }
-  placeWalls();
   addEventListener('resize', placeWalls);
 
-  const items = [];
+  const items = [];    // bodies currently in the world
+  const overview = []; // every overview body, in the world or parked
   const spawned = [];
+  let card = null, mesh = null;
+  let tab = tabFromHash(), pendingTab = null, busy = false, opening = false;
+  let mode = 'free', modeT = 0;
 
   function measure(el) {
     const r = el.getBoundingClientRect();
     return { x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width, h: r.height };
   }
 
-  function addItem(el, m, spawn = false) {
+  function makeItem(el, m, extra = {}) {
     const { x, y, w, h } = m;
     const ds = el.dataset;
     const opts = { restitution: .55, friction: .3, frictionAir: .012, density: .0016 };
@@ -234,28 +361,48 @@
       body = Bodies.rectangle(x, y, w * .86, h * .8, { ...opts, chamfer: { radius: Math.min(w, h) * .22 } });
     } else {
       const radius = ds.round === 'pill' ? h * .46 : Math.min(w, h) * .2;
-      body = Bodies.rectangle(x, y, w, h, { ...opts, chamfer: { radius } });
+      body = Bodies.rectangle(x, y, w, h, { ...opts, chamfer: { radius: Math.min(radius, 18) } });
     }
 
-    // s/sv drive the jelly squash: s > 0 squashes along angle n, s < 0 stretches.
-    const it = { el, body, w, h, s: 0, sv: 0, n: 0, spawn, home: spawn ? null : { x, y, a: 0 } };
+    // s/sv drive the squash: s > 0 squashes along angle n, s < 0 stretches.
+    // q/qv drive a sideways shear, so shapes slosh like liquid after a jolt.
+    const it = {
+      el, body, w, h, s: 0, sv: 0, n: 0, q: 0, qv: 0, max: .45, gain: 1, pv: { x: 0, y: 0 },
+      home: { x, y, a: 0 }, spawn: false, homing: false, leaving: false, accel: false, blob: false,
+      ...extra,
+    };
     body.plugin.item = it;
     el.style.width = w + 'px';
     el.style.height = h + 'px';
-    el.classList.add('live');
-    Composite.add(world, body);
-    items.push(it);
-    render(it);
+    el.classList.add('live', 'gone');
     return it;
   }
 
-  function removeItem(it) {
+  function enter(it) {
+    if (!items.includes(it)) {
+      Composite.add(world, it.body);
+      items.push(it);
+    }
+    it.leaving = false;
+    it.pv = Body.getVelocity(it.body);
+    it.el.classList.remove('gone', 'leaving');
+    render(it);
+  }
+
+  function park(it) {
     Composite.remove(world, it.body);
-    items.splice(items.indexOf(it), 1);
+    const i = items.indexOf(it);
+    if (i > -1) items.splice(i, 1);
+    it.leaving = false;
+    it.el.classList.remove('leaving');
+    it.el.classList.add('gone');
+  }
+
+  function removeItem(it) {
+    park(it);
     const i = spawned.indexOf(it);
     if (i > -1) spawned.splice(i, 1);
-    it.el.classList.add('fade');
-    setTimeout(() => it.el.remove(), 420);
+    it.el.remove();
   }
 
   function render(it) {
@@ -263,59 +410,70 @@
     const x = b.position.x - it.w / 2, y = b.position.y - it.h / 2;
     it.el.style.transform =
       `translate3d(${x.toFixed(2)}px,${y.toFixed(2)}px,0) rotate(${it.n.toFixed(4)}rad) ` +
-      `scale(${(1 - it.s).toFixed(4)},${(1 + it.s).toFixed(4)}) rotate(${(b.angle - it.n).toFixed(4)}rad)`;
-  }
-
-  // Impacts squash both bodies along the contact normal.
-  Events.on(engine, 'collisionStart', e => {
-    for (const pair of e.pairs) {
-      const A = pair.bodyA.parent, B = pair.bodyB.parent;
-      const vA = Body.getVelocity(A), vB = Body.getVelocity(B);
-      const nrm = pair.collision.normal;
-      const vn = Math.abs((vA.x - vB.x) * nrm.x + (vA.y - vB.y) * nrm.y);
-      if (vn < 1.2) continue;
-      const kick = Math.min(.17, vn * .012);
-      const ang = Math.atan2(nrm.y, nrm.x);
-      for (const bd of [A, B]) {
-        const it = bd.plugin.item;
-        if (!it) continue;
-        it.n = ang;
-        it.sv += kick;
-      }
+      `scale(${(1 - it.s).toFixed(4)},${(1 + it.s).toFixed(4)}) rotate(${(-it.n).toFixed(4)}rad) ` +
+      `skewX(${it.q.toFixed(4)}rad) rotate(${b.angle.toFixed(4)}rad)`;
+    if (it.blob) {
+      // Corners bulge and ripple with the wobble.
+      const base = 18 + Math.abs(it.s) * 200, a = it.q * 160;
+      const r = [base + a, base - a, base + a, base - a]
+        .map(v => Math.max(6, Math.min(it.h / 2, v)).toFixed(1) + 'px').join(' ');
+      if (r !== it.lastR) { it.el.style.borderRadius = r; it.lastR = r; }
     }
-  });
+  }
 
   function springs(f) {
     for (const it of items) {
+      if (it.mesh) continue;
       const v = Body.getVelocity(it.body);
+      const ax = v.x - it.pv.x, ay = v.y - it.pv.y, am = Math.hypot(ax, ay);
+      it.pv = v;
       const speed = Math.hypot(v.x, v.y);
       let target = 0;
-      // Stretch along the direction of travel when flying fast.
-      if (speed > 9 && Math.abs(it.s) < .05 && !(drag && drag.bodyB === it.body)) {
-        it.n = Math.atan2(v.y, v.x);
-        target = -Math.min(.16, (speed - 9) * .01);
+      // Any sudden change in velocity (impacts, grabs, the card's spring) squashes
+      // along the change and sloshes sideways.
+      if (am > .9) {
+        const kick = Math.min(.2, am * .014) * it.gain;
+        if (Math.abs(it.s) < kick) it.n = Math.atan2(ay, ax);
+        it.sv += kick;
+        it.qv += (ax * .01 + rand(-.5, .5) * kick * .6) * it.gain;
       }
-      it.sv += (-.2 * (it.s - target) - .14 * it.sv) * f;
+      if (!it.accel && speed > 9 && Math.abs(it.s) < .05 && !(drag && drag.bodyB === it.body)) {
+        // Stretch along the direction of travel when flying fast.
+        it.n = Math.atan2(v.y, v.x);
+        target = -Math.min(.26, (speed - 9) * .014);
+      }
+      // Soft, lightly damped springs so the ripples linger.
+      it.sv += (-.11 * (it.s - target) - .07 * it.sv) * f;
       it.s += it.sv * f;
-      if (it.s > .45) { it.s = .45; it.sv = 0; }
-      if (it.s < -.32) { it.s = -.32; it.sv = 0; }
+      it.qv += (-.1 * it.q - .06 * it.qv) * f;
+      it.q += it.qv * f;
+      if (it.s > it.max) { it.s = it.max; it.sv = 0; }
+      if (it.s < -it.max * .7) { it.s = -it.max * .7; it.sv = 0; }
+      if (Math.abs(it.q) > it.max) { it.q = Math.sign(it.q) * it.max; it.qv = 0; }
     }
   }
 
-  // ---------- modes: free fall, or flying back home ----------
-  let mode = 'free', modeT = 0;
+  // ---------- flying home (reassemble, returning to overview) ----------
+  function bringHome(list, fromFn, delay = 0) {
+    mode = 'home';
+    modeT = performance.now() + delay;
+    for (const it of list) {
+      it.from = fromFn(it);
+      it.delay = rand(0, .35);
+      it.homing = true;
+      it.body.collisionFilter.mask = 0;
+      Body.setPosition(it.body, it.from);
+      Body.setAngle(it.body, it.from.a);
+      it.s = it.sv = 0;
+      enter(it);
+    }
+  }
 
   function unspill() {
-    if (mode !== 'free') return;
+    if (mode !== 'free' || tab !== 'overview' || busy) return;
     release();
-    mode = 'home';
-    modeT = performance.now();
-    for (const it of [...items]) {
-      if (it.spawn) { removeItem(it); continue; }
-      it.from = { x: it.body.position.x, y: it.body.position.y, a: it.body.angle };
-      it.delay = rand(0, .35);
-      it.body.collisionFilter.mask = 0;
-    }
+    for (const it of [...spawned]) removeItem(it);
+    bringHome(overview, it => ({ x: it.body.position.x, y: it.body.position.y, a: it.body.angle }));
   }
 
   const ease = t => 1 - Math.pow(1 - t, 4);
@@ -323,6 +481,7 @@
   function stepHome(now) {
     const t = (now - modeT) / 1000;
     for (const it of items) {
+      if (!it.homing) continue;
       const p = ease(Math.min(1, Math.max(0, (t - it.delay) / .9)));
       const { from, home } = it;
       const da = ((home.a - from.a) % TAU + TAU * 1.5) % TAU - Math.PI;
@@ -334,6 +493,8 @@
     if (t > 2.1) {
       mode = 'free';
       for (const it of items) {
+        if (!it.homing) continue;
+        it.homing = false;
         it.body.collisionFilter.mask = 0xFFFFFFFF;
         Body.setVelocity(it.body, { x: rand(-1, 1), y: rand(-2, 0) });
         Body.setAngularVelocity(it.body, rand(-.03, .03));
@@ -343,6 +504,7 @@
 
   function keepInBounds() {
     for (const it of items) {
+      if (it.leaving) continue;
       const b = it.body, p = b.position;
       if (p.y > H + 300 || p.x < -300 || p.x > W + 300) {
         Body.setPosition(b, { x: rand(40, W - 40), y: -80 });
@@ -353,6 +515,297 @@
     }
   }
 
+  // ---------- fluid mesh for the project card ----------
+  // The card body stays rigid for collisions; what you see is a 20x20 grid of cells whose
+  // corners are offset from their rest positions. Each corner is a damped spring coupled to
+  // its neighbours (so ripples travel), every cell pushes back when squeezed (so it bulges
+  // like an incompressible liquid), and the body's acceleration is fed in as inertia (so the
+  // liquid keeps going when the card stops, and sags while it rests).
+  const N = 20, NV = (N + 1) * (N + 1);
+
+  function roundRectPath(x, l, t, w, h, r) {
+    x.beginPath();
+    x.moveTo(l + r, t);
+    x.arcTo(l + w, t, l + w, t + h, r);
+    x.arcTo(l + w, t + h, l, t + h, r);
+    x.arcTo(l, t + h, l, t, r);
+    x.arcTo(l, t, l + w, t, r);
+    x.closePath();
+  }
+
+  // Snapshot the card's caption layout while it is still in the page flow.
+  function measureCard(el) {
+    const box = el.getBoundingClientRect();
+    const rel = sel => {
+      const e = el.querySelector(sel), r = e.getBoundingClientRect();
+      return { e, x: r.left - box.left, y: r.top - box.top, w: r.width, h: r.height };
+    };
+    return {
+      w: box.width, h: box.height, img: el.querySelector('img'),
+      cap: rel('.card-cap'), texts: ['.card-name', '.card-desc', '.card-open'].map(rel),
+    };
+  }
+
+  function paintCard(m) {
+    const dpr = Math.min(2, devicePixelRatio || 1);
+    const c = document.createElement('canvas');
+    c.width = Math.round(m.w * dpr);
+    c.height = Math.round(m.h * dpr);
+    const x = c.getContext('2d');
+    x.scale(dpr, dpr);
+    const css = getComputedStyle(document.documentElement);
+    const bg = css.getPropertyValue('--bg').trim(), ink = css.getPropertyValue('--ink').trim();
+
+    x.save();
+    roundRectPath(x, .75, .75, m.w - 1.5, m.h - 1.5, 18);
+    x.clip();
+    x.fillStyle = '#fff';
+    x.fillRect(0, 0, m.w, m.h);
+    const img = m.img;
+    if (img.complete && img.naturalWidth) {
+      const s = Math.max(m.w / img.naturalWidth, m.h / img.naturalHeight);
+      const dw = img.naturalWidth * s;
+      x.drawImage(img, (m.w - dw) / 2, 0, dw, img.naturalHeight * s);
+    }
+    x.fillStyle = bg;
+    x.fillRect(0, m.cap.y, m.w, m.h - m.cap.y);
+    x.fillStyle = ink;
+    x.fillRect(0, m.cap.y, m.w, 1.5);
+    x.textBaseline = 'middle';
+    for (const t of m.texts) {
+      const cs = getComputedStyle(t.e);
+      x.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+      if ('letterSpacing' in x) x.letterSpacing = cs.letterSpacing === 'normal' ? '0px' : cs.letterSpacing;
+      x.fillStyle = cs.color;
+      let s = t.e.textContent;
+      while (s.length > 1 && x.measureText(s).width > t.w + 1) s = s.slice(0, -2) + '…';
+      x.fillText(s, t.x, t.y + t.h / 2);
+    }
+    x.restore();
+    x.lineWidth = 1.5;
+    x.strokeStyle = ink;
+    roundRectPath(x, .75, .75, m.w - 1.5, m.h - 1.5, 18);
+    x.stroke();
+    return c;
+  }
+
+  function createMesh(it, metrics) {
+    const canvas = document.createElement('canvas');
+    canvas.className = 'mesh';
+    const gl = canvas.getContext('webgl', { premultipliedAlpha: true, antialias: true });
+    if (!gl) return null;
+
+    const shader = (type, src) => {
+      const s = gl.createShader(type);
+      gl.shaderSource(s, src);
+      gl.compileShader(s);
+      return s;
+    };
+    const prog = gl.createProgram();
+    gl.attachShader(prog, shader(gl.VERTEX_SHADER,
+      'attribute vec2 p; attribute vec2 uv; uniform vec2 res; varying vec2 v;' +
+      'void main() { v = uv; vec2 c = p / res * 2.0 - 1.0; gl_Position = vec4(c.x, -c.y, 0.0, 1.0); }'));
+    gl.attachShader(prog, shader(gl.FRAGMENT_SHADER,
+      'precision mediump float; varying vec2 v; uniform sampler2D t; uniform float a;' +
+      'void main() { gl_FragColor = texture2D(t, v) * a; }'));
+    gl.linkProgram(prog);
+    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) return null;
+    gl.useProgram(prog);
+
+    const { w, h } = it;
+    const restX = new Float32Array(NV), restY = new Float32Array(NV), uvs = new Float32Array(NV * 2);
+    for (let j = 0; j <= N; j++) {
+      for (let i = 0; i <= N; i++) {
+        const k = j * (N + 1) + i;
+        restX[k] = -w / 2 + w * i / N;
+        restY[k] = -h / 2 + h * j / N;
+        uvs[k * 2] = i / N;
+        uvs[k * 2 + 1] = j / N;
+      }
+    }
+    const idx = new Uint16Array(N * N * 6);
+    for (let j = 0, o = 0; j < N; j++) {
+      for (let i = 0; i < N; i++) {
+        const a = j * (N + 1) + i, b = a + 1, c = a + N + 2, d = a + N + 1;
+        idx.set([a, b, c, a, c, d], o);
+        o += 6;
+      }
+    }
+
+    const posBuf = gl.createBuffer();
+    const pos = new Float32Array(NV * 2);
+    gl.bindBuffer(gl.ARRAY_BUFFER, posBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, pos, gl.DYNAMIC_DRAW);
+    const pLoc = gl.getAttribLocation(prog, 'p');
+    gl.enableVertexAttribArray(pLoc);
+    gl.vertexAttribPointer(pLoc, 2, gl.FLOAT, false, 0, 0);
+
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+    gl.bufferData(gl.ARRAY_BUFFER, uvs, gl.STATIC_DRAW);
+    const uvLoc = gl.getAttribLocation(prog, 'uv');
+    gl.enableVertexAttribArray(uvLoc);
+    gl.vertexAttribPointer(uvLoc, 2, gl.FLOAT, false, 0, 0);
+
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gl.createBuffer());
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idx, gl.STATIC_DRAW);
+
+    const tex = gl.createTexture();
+    const upload = () => {
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, paintCard(metrics));
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    };
+    upload();
+    matchMedia('(prefers-color-scheme: dark)').addEventListener('change', upload);
+
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    const resLoc = gl.getUniformLocation(prog, 'res'), aLoc = gl.getUniformLocation(prog, 'a');
+
+    const ox = new Float32Array(NV), oy = new Float32Array(NV);
+    const ux = new Float32Array(NV), uy = new Float32Array(NV);
+    const fx = new Float32Array(NV), fy = new Float32Array(NV);
+    const cellArea = (w / N) * (h / N), maxOff = Math.min(w, h) * .35;
+    const G_FRAME = () => engine.gravity.y * engine.gravity.scale * (1000 / 60) ** 2;
+    let pv = { x: 0, y: 0 }, pw = 0;
+
+    const m = {
+      canvas,
+      resize() {
+        const dpr = Math.min(2, devicePixelRatio || 1);
+        canvas.width = Math.round(innerWidth * dpr);
+        canvas.height = Math.round(innerHeight * dpr);
+        gl.viewport(0, 0, canvas.width, canvas.height);
+        gl.uniform2f(resLoc, innerWidth, innerHeight);
+      },
+
+      reset() {
+        ox.fill(0); oy.fill(0); ux.fill(0); uy.fill(0);
+        pv = Body.getVelocity(it.body);
+        pw = Body.getAngularVelocity(it.body);
+      },
+
+      // Push corners near a local point, e.g. from the mouse stirring the card.
+      stir(lx, ly, dx, dy, radius = 80) {
+        for (let k = 0; k < NV; k++) {
+          const d = Math.hypot(restX[k] + ox[k] - lx, restY[k] + oy[k] - ly);
+          if (d > radius) continue;
+          const fall = (1 - d / radius) ** 2;
+          ux[k] += dx * fall;
+          uy[k] += dy * fall;
+        }
+      },
+
+      step(f) {
+        const b = it.body, th = b.angle, cs = Math.cos(th), sn = Math.sin(th);
+        const v = Body.getVelocity(b), av = Body.getAngularVelocity(b);
+        // Proper acceleration: what the body did minus what gravity alone would have done.
+        let ax = v.x - pv.x, ay = v.y - pv.y - G_FRAME() * f;
+        const amag = Math.hypot(ax, ay);
+        if (amag > 40) { ax *= 40 / amag; ay *= 40 / amag; }
+        const alpha = Math.max(-.3, Math.min(.3, av - pw));
+        pv = v;
+        pw = av;
+        const lax = ax * cs + ay * sn, lay = -ax * sn + ay * cs, lam = Math.hypot(lax, lay);
+        const dx = lam > 1e-5 ? lax / lam : 0, dy = lam > 1e-5 ? lay / lam : 0;
+
+        // Inertia: corners on the far side from the push keep going; the contact side is held.
+        for (let k = 0; k < NV; k++) {
+          const wgt = Math.max(0, Math.min(1, .5 + .5 * (restX[k] / (w / 2) * dx + restY[k] / (h / 2) * dy)));
+          ux[k] += -lax * wgt * 1.1 + alpha * restY[k] * .5 + av * av * restX[k] * .3 * f;
+          uy[k] += -lay * wgt * 1.1 - alpha * restX[k] * .5 + av * av * restY[k] * .3 * f;
+        }
+
+        // The coupled springs are stiff, so integrate in small substeps to stay stable.
+        const sub = Math.ceil(f / .4);
+        for (let s = 0; s < sub; s++) relax(f / sub);
+        if (!Number.isFinite(ox[0] + oy[NV - 1])) m.reset();
+      },
+
+      draw(alpha) {
+        gl.clearColor(0, 0, 0, 0);
+        gl.clear(gl.COLOR_BUFFER_BIT);
+        if (alpha <= 0) return;
+        const b = it.body, cs = Math.cos(b.angle), sn = Math.sin(b.angle);
+        for (let k = 0; k < NV; k++) {
+          const lx = restX[k] + ox[k], ly = restY[k] + oy[k];
+          pos[k * 2] = b.position.x + cs * lx - sn * ly;
+          pos[k * 2 + 1] = b.position.y + sn * lx + cs * ly;
+        }
+        gl.bindBuffer(gl.ARRAY_BUFFER, posBuf);
+        gl.bufferSubData(gl.ARRAY_BUFFER, 0, pos);
+        gl.uniform1f(aLoc, alpha);
+        gl.drawElements(gl.TRIANGLES, idx.length, gl.UNSIGNED_SHORT, 0);
+      },
+
+      // Convert a screen point into the card's local, undeformed frame.
+      toLocal(x, y) {
+        const b = it.body, cs = Math.cos(-b.angle), sn = Math.sin(-b.angle);
+        const dx = x - b.position.x, dy = y - b.position.y;
+        return { x: dx * cs - dy * sn, y: dx * sn + dy * cs };
+      },
+    };
+
+    function relax(f) {
+        // Neighbour coupling, restoring spring and damping.
+        for (let j = 0; j <= N; j++) {
+          for (let i = 0; i <= N; i++) {
+            const k = j * (N + 1) + i;
+            let sx = 0, sy = 0, n = 0;
+            if (i > 0) { sx += ox[k - 1]; sy += oy[k - 1]; n++; }
+            if (i < N) { sx += ox[k + 1]; sy += oy[k + 1]; n++; }
+            if (j > 0) { sx += ox[k - N - 1]; sy += oy[k - N - 1]; n++; }
+            if (j < N) { sx += ox[k + N + 1]; sy += oy[k + N + 1]; n++; }
+            fx[k] = .22 * (sx - n * ox[k]) - .022 * ox[k] - .04 * ux[k];
+            fy[k] = .22 * (sy - n * oy[k]) - .022 * oy[k] - .04 * uy[k];
+          }
+        }
+
+        // Pressure: squeezed cells push their corners outward, stretched cells pull in.
+        for (let j = 0; j < N; j++) {
+          for (let i = 0; i < N; i++) {
+            const a = j * (N + 1) + i, bb = a + 1, c = a + N + 2, d = a + N + 1;
+            const axp = restX[a] + ox[a], ayp = restY[a] + oy[a];
+            const bxp = restX[bb] + ox[bb], byp = restY[bb] + oy[bb];
+            const cxp = restX[c] + ox[c], cyp = restY[c] + oy[c];
+            const dxp = restX[d] + ox[d], dyp = restY[d] + oy[d];
+            const area = .5 * ((cxp - axp) * (dyp - byp) - (cyp - ayp) * (dxp - bxp));
+            const p = Math.max(-.5, Math.min(.5, .3 * (cellArea - area) / cellArea));
+            const mx = (axp + bxp + cxp + dxp) / 4, my = (ayp + byp + cyp + dyp) / 4;
+            fx[a] += p * (axp - mx); fy[a] += p * (ayp - my);
+            fx[bb] += p * (bxp - mx); fy[bb] += p * (byp - my);
+            fx[c] += p * (cxp - mx); fy[c] += p * (cyp - my);
+            fx[d] += p * (dxp - mx); fy[d] += p * (dyp - my);
+          }
+        }
+
+        for (let k = 0; k < NV; k++) {
+          ux[k] += fx[k] * f;
+          uy[k] += fy[k] * f;
+          ox[k] += ux[k] * f;
+          oy[k] += uy[k] * f;
+          const o = Math.hypot(ox[k], oy[k]);
+          if (o > maxOff) { ox[k] *= maxOff / o; oy[k] *= maxOff / o; ux[k] *= .5; uy[k] *= .5; }
+        }
+    }
+
+    document.body.appendChild(canvas);
+    m.resize();
+    return m;
+  }
+
+  function stepMesh(f, now) {
+    if (!mesh) return;
+    const shown = items.includes(card) && !opening;
+    if (shown) mesh.step(f);
+    const alpha = !shown ? 0 : card.leaving ? Math.max(0, 1 - (now - card.leaveT) / 750) : 1;
+    mesh.draw(alpha);
+  }
+
   // ---------- main loop ----------
   let last = 0;
   function tick(now) {
@@ -361,11 +814,12 @@
     const n = Math.ceil(dt / 16.67);
     for (let i = 0; i < n; i++) {
       if (mode === 'home') stepHome(now);
-      else keepInBounds();
+      keepInBounds();
       Engine.update(engine, dt / n);
     }
     springs(dt / 16.67);
     for (const it of items) render(it);
+    stepMesh(dt / 16.67, now);
     requestAnimationFrame(tick);
   }
 
@@ -390,6 +844,7 @@
   function detonate(x, y, power, radius) {
     if (mode !== 'free') return;
     for (const it of items) {
+      if (it.leaving) continue;
       const b = it.body;
       const d = Vector.sub(b.position, { x, y });
       const dist = Math.max(20, Vector.magnitude(d));
@@ -401,14 +856,119 @@
       Body.setAngularVelocity(b, Body.getAngularVelocity(b) + rand(-1, 1) * f * .012);
       it.n = Math.atan2(dir.y, dir.x);
       it.sv += Math.min(.2, f * .012);
+      it.qv += rand(-.15, .15);
     }
     ring(x, y, radius);
     shake();
   }
 
+  // Blow bodies off screen with no collisions, then park them out of the world.
+  function flingAway(list, ox, oy) {
+    for (const it of list) {
+      it.leaving = true;
+      it.homing = false;
+      it.body.collisionFilter.mask = 0;
+      const d = Vector.sub(it.body.position, { x: ox, y: oy });
+      const dir = Vector.magnitude(d) < 1 ? { x: rand(-1, 1), y: -1 } : Vector.normalise(d);
+      const f = rand(30, 46);
+      Body.setVelocity(it.body, { x: dir.x * f, y: dir.y * f - rand(8, 16) });
+      Body.setAngularVelocity(it.body, rand(-.4, .4));
+      it.n = Math.atan2(dir.y, dir.x);
+      it.sv += .2;
+      it.qv += rand(-.3, .3);
+      it.leaveT = performance.now();
+      it.el.classList.add('leaving');
+    }
+    setTimeout(() => {
+      for (const it of list) {
+        if (!it.leaving) continue;
+        if (it.spawn) removeItem(it);
+        else park(it);
+      }
+    }, 800);
+  }
+
+  // ---------- tabs ----------
+  // The card falls in from the top and lands on the floor like everything else.
+  function dropCard() {
+    card.leaving = false;
+    card.body.collisionFilter.mask = 0xFFFFFFFF;
+    Body.setPosition(card.body, { x: W / 2 + rand(-60, 60), y: -card.h * .6 });
+    Body.setAngle(card.body, rand(-.2, .2));
+    Body.setVelocity(card.body, { x: rand(-3, 3), y: 6 });
+    Body.setAngularVelocity(card.body, rand(-.02, .02));
+    card.s = card.sv = card.q = card.qv = 0;
+    enter(card);
+    if (mesh) mesh.reset();
+  }
+
+  function go(t, instant = false) {
+    if (t === tab && !instant) return;
+    if (busy || opening) { pendingTab = t; return; }
+    busy = true;
+    release();
+    tab = t;
+    setTabUI(t);
+
+    if (t === 'projects') {
+      const out = items.filter(it => it !== card);
+      mode = 'free';
+      if (instant) out.forEach(park);
+      else {
+        flingAway(out, W / 2, H / 2);
+        ring(W / 2, H / 2, Math.max(W, H));
+        shake();
+      }
+      setTimeout(dropCard, instant ? 0 : 380);
+    } else {
+      if (items.includes(card)) flingAway([card], W / 2, H + 200);
+      const R = Math.hypot(W, H) * .75;
+      bringHome(overview, () => {
+        const a = rand(0, TAU);
+        return { x: W / 2 + Math.cos(a) * R, y: H / 2 + Math.sin(a) * R, a: rand(-3, 3) };
+      }, instant ? 0 : 200);
+    }
+
+    setTimeout(() => {
+      busy = false;
+      if (pendingTab && pendingTab !== tab) go(pendingTab);
+      pendingTab = null;
+    }, instant ? 0 : 900);
+  }
+
+  for (const a of document.querySelectorAll('.tabs a')) {
+    a.addEventListener('click', () => a.blur());
+  }
+  addEventListener('hashchange', () => go(tabFromHash()));
+
+  // ---------- opening a project ----------
+  function openProject(url) {
+    if (opening || !items.includes(card)) return;
+    opening = true;
+    release();
+    park(card);
+    // Hand over from the fluid mesh to the plain card for the expansion.
+    if (mesh) mesh.draw(0);
+    const el = card.el;
+    el.classList.remove('gone', 'meshed');
+    el.classList.add('opening');
+    const curve = 'cubic-bezier(.65, 0, .15, 1)';
+    el.style.transition = `transform .65s ${curve}, width .65s ${curve}, height .65s ${curve}, border-radius .65s ${curve}`;
+    requestAnimationFrame(() => {
+      el.style.width = innerWidth + 'px';
+      el.style.height = innerHeight + 'px';
+      el.style.borderRadius = '0px';
+      el.style.transform = 'translate3d(0px,0px,0) rotate(0rad) scale(1,1) rotate(0rad) skewX(0rad) rotate(0rad)';
+    });
+    setTimeout(() => { location.href = url; }, 700);
+  }
+
+  // Coming back from the project restores a page frozen mid-expansion; start fresh instead.
+  addEventListener('pageshow', e => { if (e.persisted) location.reload(); });
+
   // ---------- typing drops letters ----------
   function spawnChar(ch) {
-    if (mode !== 'free') return;
+    if (mode !== 'free' || tab !== 'overview' || busy) return;
     const el = document.createElement('span');
     el.className = 'ch b big';
     el.textContent = ch;
@@ -418,7 +978,8 @@
     document.body.appendChild(el);
     const r = el.getBoundingClientRect();
     el.style.visibility = '';
-    const it = addItem(el, { x: rand(r.width, W - r.width), y: -r.height, w: r.width, h: r.height }, true);
+    const it = makeItem(el, { x: rand(r.width, W - r.width), y: -r.height, w: r.width, h: r.height }, { spawn: true });
+    enter(it);
     Body.setVelocity(it.body, { x: rand(-3, 3), y: rand(2, 6) });
     Body.setAngularVelocity(it.body, rand(-.15, .15));
     spawned.push(it);
@@ -429,11 +990,11 @@
   let drag = null, downAt = null, moved = 0, suppressClick = false, lastTap = { t: 0, x: 0, y: 0 };
 
   addEventListener('pointerdown', e => {
-    if (e.button > 0 || mode !== 'free') return;
+    if (e.button > 0 || mode !== 'free' || opening || e.target.closest('.tabs')) return;
     const p = { x: e.clientX, y: e.clientY };
     downAt = p;
     moved = 0;
-    const hit = Query.point(items.map(i => i.body), p)[0];
+    const hit = Query.point(items.filter(i => !i.leaving).map(i => i.body), p)[0];
     if (hit) {
       e.preventDefault();
       drag = Constraint.create({
@@ -442,7 +1003,7 @@
       });
       Composite.add(world, drag);
       document.body.classList.add('grabbing');
-      hit.plugin.item.sv -= .1;
+      hit.plugin.item.sv -= hit.plugin.item.accel ? .04 : .1;
       return;
     }
     const now = performance.now();
@@ -454,9 +1015,20 @@
     }
   }, { passive: false });
 
+  let lastMove = null;
   addEventListener('pointermove', e => {
-    if (!downAt) return;
     const p = { x: e.clientX, y: e.clientY };
+    // Moving the mouse across the card stirs the liquid.
+    if (mesh && lastMove && e.pointerType === 'mouse' && !drag && items.includes(card) && !card.leaving &&
+        Query.point([card.body], p).length) {
+      const a = mesh.toLocal(p.x, p.y), b = mesh.toLocal(lastMove.x, lastMove.y);
+      let dx = a.x - b.x, dy = a.y - b.y;
+      const m = Math.hypot(dx, dy);
+      if (m > 40) { dx *= 40 / m; dy *= 40 / m; }
+      mesh.stir(a.x, a.y, dx * .35, dy * .35);
+    }
+    lastMove = p;
+    if (!downAt) return;
     moved = Math.max(moved, Math.hypot(p.x - downAt.x, p.y - downAt.y));
     if (drag) drag.pointA = p;
   });
@@ -494,6 +1066,15 @@
     });
   }
 
+  const cardEl = document.querySelector('[data-card]');
+  cardEl.addEventListener('click', e => {
+    e.preventDefault();
+    openProject(cardEl.href);
+  });
+  cardEl.addEventListener('pointerenter', e => {
+    if (card && e.pointerType === 'mouse' && !drag) { card.sv += .03; card.qv += rand(-.04, .04); }
+  });
+
   addEventListener('keydown', e => {
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     const focusedControl = document.activeElement && document.activeElement.matches('a, button');
@@ -511,18 +1092,41 @@
 
   fontsReady.then(() => {
     // Measure everything before lifting anything, so the layout doesn't shift under us.
-    const els = [...document.querySelectorAll('.stage .b')];
+    const els = [...document.querySelectorAll('.overview .b')];
     const rects = els.map(measure);
-    els.forEach((el, i) => addItem(el, rects[i]));
-    engine.gravity.y = 0;
+    els.forEach((el, i) => overview.push(makeItem(el, rects[i])));
+    const cardMetrics = measureCard(cardEl);
+    card = makeItem(cardEl, measure(cardEl), { accel: true, blob: true, max: .2, gain: .6 });
+    card.body.restitution = .15;
+    card.body.friction = .6;
+    Body.setDensity(card.body, .0022);
+    placeWalls();
 
-    setTimeout(() => {
-      engine.gravity.y = 1.25;
-      for (const it of items) {
-        Body.setVelocity(it.body, { x: rand(-1.5, 1.5), y: rand(-2.5, .5) });
-        Body.setAngularVelocity(it.body, rand(-.05, .05));
-      }
-    }, 350);
+    // Swap the plain card for the fluid mesh once the preview image is decoded.
+    // Without WebGL the plain card keeps its simpler squash-and-shear wobble.
+    cardMetrics.img.decode().catch(() => {}).then(() => {
+      mesh = createMesh(card, cardMetrics);
+      if (!mesh) return;
+      card.mesh = true;
+      card.s = card.q = 0;
+      render(card);
+      card.el.classList.add('meshed');
+      mesh.reset();
+    });
+
+    if (tab === 'projects') {
+      dropCard();
+    } else {
+      overview.forEach(enter);
+      engine.gravity.y = 0;
+      setTimeout(() => {
+        engine.gravity.y = 1.25;
+        for (const it of overview) {
+          Body.setVelocity(it.body, { x: rand(-1.5, 1.5), y: rand(-2.5, .5) });
+          Body.setAngularVelocity(it.body, rand(-.05, .05));
+        }
+      }, 350);
+    }
 
     requestAnimationFrame(t => { last = t; requestAnimationFrame(tick); });
   });
