@@ -670,6 +670,7 @@
     const ux = new Float32Array(NV), uy = new Float32Array(NV);
     const fx = new Float32Array(NV), fy = new Float32Array(NV);
     const cellArea = (w / N) * (h / N), maxOff = Math.min(w, h) * .35;
+    const maxStrain = Math.min(w, h) / N * .5, MAX_U = 18;
     const G_FRAME = () => engine.gravity.y * engine.gravity.scale * (1000 / 60) ** 2;
     let pv = { x: 0, y: 0 }, pw = 0;
 
@@ -704,10 +705,13 @@
         const b = it.body, th = b.angle, cs = Math.cos(th), sn = Math.sin(th);
         const v = Body.getVelocity(b), av = Body.getAngularVelocity(b);
         // Proper acceleration: what the body did minus what gravity alone would have done.
+        // Capped hard: a fast drag makes the drag spring jerk back and forth every frame,
+        // and feeding all of that in pumps the grid until it folds over.
         let ax = v.x - pv.x, ay = v.y - pv.y - G_FRAME() * f;
         const amag = Math.hypot(ax, ay);
-        if (amag > 40) { ax *= 40 / amag; ay *= 40 / amag; }
-        const alpha = Math.max(-.3, Math.min(.3, av - pw));
+        if (amag > 16) { ax *= 16 / amag; ay *= 16 / amag; }
+        const alpha = Math.max(-.06, Math.min(.06, av - pw));
+        const spin = Math.max(-.12, Math.min(.12, av));
         pv = v;
         pw = av;
         const lax = ax * cs + ay * sn, lay = -ax * sn + ay * cs, lam = Math.hypot(lax, lay);
@@ -716,8 +720,8 @@
         // Inertia: corners on the far side from the push keep going; the contact side is held.
         for (let k = 0; k < NV; k++) {
           const wgt = Math.max(0, Math.min(1, .5 + .5 * (restX[k] / (w / 2) * dx + restY[k] / (h / 2) * dy)));
-          ux[k] += -lax * wgt * 1.1 + alpha * restY[k] * .5 + av * av * restX[k] * .3 * f;
-          uy[k] += -lay * wgt * 1.1 - alpha * restX[k] * .5 + av * av * restY[k] * .3 * f;
+          ux[k] += -lax * wgt * 1.25 + alpha * restY[k] * .5 + spin * spin * restX[k] * .3 * f;
+          uy[k] += -lay * wgt * 1.25 - alpha * restX[k] * .5 + spin * spin * restY[k] * .3 * f;
         }
 
         // The coupled springs are stiff, so integrate in small substeps to stay stable.
@@ -751,46 +755,80 @@
     };
 
     function relax(f) {
-        // Neighbour coupling, restoring spring and damping.
+      // Neighbour coupling, restoring spring and damping.
+      for (let j = 0; j <= N; j++) {
+        for (let i = 0; i <= N; i++) {
+          const k = j * (N + 1) + i;
+          let sx = 0, sy = 0, n = 0;
+          if (i > 0) { sx += ox[k - 1]; sy += oy[k - 1]; n++; }
+          if (i < N) { sx += ox[k + 1]; sy += oy[k + 1]; n++; }
+          if (j > 0) { sx += ox[k - N - 1]; sy += oy[k - N - 1]; n++; }
+          if (j < N) { sx += ox[k + N + 1]; sy += oy[k + N + 1]; n++; }
+          fx[k] = .22 * (sx - n * ox[k]) - .022 * ox[k] - .04 * ux[k];
+          fy[k] = .22 * (sy - n * oy[k]) - .022 * oy[k] - .04 * uy[k];
+        }
+      }
+
+      // Pressure: squeezed cells push their corners outward, stretched cells pull in.
+      let folded = 0;
+      for (let j = 0; j < N; j++) {
+        for (let i = 0; i < N; i++) {
+          const a = j * (N + 1) + i, bb = a + 1, c = a + N + 2, d = a + N + 1;
+          const axp = restX[a] + ox[a], ayp = restY[a] + oy[a];
+          const bxp = restX[bb] + ox[bb], byp = restY[bb] + oy[bb];
+          const cxp = restX[c] + ox[c], cyp = restY[c] + oy[c];
+          const dxp = restX[d] + ox[d], dyp = restY[d] + oy[d];
+          const area = .5 * ((cxp - axp) * (dyp - byp) - (cyp - ayp) * (dxp - bxp));
+          if (area < cellArea * .1) folded++;
+          const p = Math.max(-.5, Math.min(.5, .3 * (cellArea - area) / cellArea));
+          const mx = (axp + bxp + cxp + dxp) / 4, my = (ayp + byp + cyp + dyp) / 4;
+          fx[a] += p * (axp - mx); fy[a] += p * (ayp - my);
+          fx[bb] += p * (bxp - mx); fy[bb] += p * (byp - my);
+          fx[c] += p * (cxp - mx); fy[c] += p * (cyp - my);
+          fx[d] += p * (dxp - mx); fy[d] += p * (dyp - my);
+        }
+      }
+
+      for (let k = 0; k < NV; k++) {
+        ux[k] += fx[k] * f;
+        uy[k] += fy[k] * f;
+        const u = Math.hypot(ux[k], uy[k]);
+        if (u > MAX_U) { ux[k] *= MAX_U / u; uy[k] *= MAX_U / u; }
+        ox[k] += ux[k] * f;
+        oy[k] += uy[k] * f;
+        const o = Math.hypot(ox[k], oy[k]);
+        if (o > maxOff) { ox[k] *= maxOff / o; oy[k] *= maxOff / o; ux[k] *= .5; uy[k] *= .5; }
+      }
+
+      // Strain limit: neighbouring corners may only drift half a cell apart, so no
+      // cell can turn inside out however hard the card is thrown.
+      for (let pass = 0; pass < 4; pass++) {
         for (let j = 0; j <= N; j++) {
           for (let i = 0; i <= N; i++) {
             const k = j * (N + 1) + i;
-            let sx = 0, sy = 0, n = 0;
-            if (i > 0) { sx += ox[k - 1]; sy += oy[k - 1]; n++; }
-            if (i < N) { sx += ox[k + 1]; sy += oy[k + 1]; n++; }
-            if (j > 0) { sx += ox[k - N - 1]; sy += oy[k - N - 1]; n++; }
-            if (j < N) { sx += ox[k + N + 1]; sy += oy[k + N + 1]; n++; }
-            fx[k] = .22 * (sx - n * ox[k]) - .022 * ox[k] - .04 * ux[k];
-            fy[k] = .22 * (sy - n * oy[k]) - .022 * oy[k] - .04 * uy[k];
+            if (i < N) limitEdge(k, k + 1);
+            if (j < N) limitEdge(k, k + N + 1);
           }
         }
+      }
 
-        // Pressure: squeezed cells push their corners outward, stretched cells pull in.
-        for (let j = 0; j < N; j++) {
-          for (let i = 0; i < N; i++) {
-            const a = j * (N + 1) + i, bb = a + 1, c = a + N + 2, d = a + N + 1;
-            const axp = restX[a] + ox[a], ayp = restY[a] + oy[a];
-            const bxp = restX[bb] + ox[bb], byp = restY[bb] + oy[bb];
-            const cxp = restX[c] + ox[c], cyp = restY[c] + oy[c];
-            const dxp = restX[d] + ox[d], dyp = restY[d] + oy[d];
-            const area = .5 * ((cxp - axp) * (dyp - byp) - (cyp - ayp) * (dxp - bxp));
-            const p = Math.max(-.5, Math.min(.5, .3 * (cellArea - area) / cellArea));
-            const mx = (axp + bxp + cxp + dxp) / 4, my = (ayp + byp + cyp + dyp) / 4;
-            fx[a] += p * (axp - mx); fy[a] += p * (ayp - my);
-            fx[bb] += p * (bxp - mx); fy[bb] += p * (byp - my);
-            fx[c] += p * (cxp - mx); fy[c] += p * (cyp - my);
-            fx[d] += p * (dxp - mx); fy[d] += p * (dyp - my);
-          }
-        }
-
+      // Safety net: if any cell is close to folding anyway, ease the whole sheet back
+      // toward its flat rest shape (which can't be folded) until it untangles.
+      if (folded) {
         for (let k = 0; k < NV; k++) {
-          ux[k] += fx[k] * f;
-          uy[k] += fy[k] * f;
-          ox[k] += ux[k] * f;
-          oy[k] += uy[k] * f;
-          const o = Math.hypot(ox[k], oy[k]);
-          if (o > maxOff) { ox[k] *= maxOff / o; oy[k] *= maxOff / o; ux[k] *= .5; uy[k] *= .5; }
+          ox[k] *= .8; oy[k] *= .8;
+          ux[k] *= .5; uy[k] *= .5;
         }
+      }
+    }
+
+    function limitEdge(a, b) {
+      const dx = ox[b] - ox[a], dy = oy[b] - oy[a], len = Math.hypot(dx, dy);
+      if (len <= maxStrain) return;
+      const k = (len - maxStrain) / len * .5;
+      ox[a] += dx * k; oy[a] += dy * k;
+      ox[b] -= dx * k; oy[b] -= dy * k;
+      ux[a] *= .9; uy[a] *= .9; ux[b] *= .9; uy[b] *= .9;
     }
 
     document.body.appendChild(canvas);
@@ -1104,7 +1142,13 @@
 
     // Swap the plain card for the fluid mesh once the preview image is decoded.
     // Without WebGL the plain card keeps its simpler squash-and-shear wobble.
-    cardMetrics.img.decode().catch(() => {}).then(() => {
+    // (decode() can stall in background tabs, so wait on the load event instead.)
+    const img = cardMetrics.img;
+    const imgReady = img.complete ? Promise.resolve() : new Promise(r => {
+      img.addEventListener('load', r, { once: true });
+      img.addEventListener('error', r, { once: true });
+    });
+    imgReady.then(() => {
       mesh = createMesh(card, cardMetrics);
       if (!mesh) return;
       card.mesh = true;
