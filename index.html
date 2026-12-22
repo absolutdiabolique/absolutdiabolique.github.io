@@ -85,7 +85,7 @@
     text-align: center;
   }
 
-  .projects { visibility: hidden; }
+  .projects { visibility: hidden; flex-flow: row wrap; align-content: center; }
 
   /* Without physics, tabs just swap pages. */
   body:not(.physics)[data-tab="projects"] .overview { display: none; }
@@ -163,11 +163,12 @@
     white-space: nowrap;
   }
 
-  /* ---------- project card ---------- */
+  /* ---------- project cards ---------- */
   .card {
     position: relative;
     display: block;
-    width: min(720px, 86vw);
+    flex: none;
+    width: min(560px, 44vw);
     aspect-ratio: 16 / 10;
     border: 1.5px solid var(--ink);
     border-radius: 18px;
@@ -177,6 +178,8 @@
     text-decoration: none;
     -webkit-user-drag: none;
   }
+
+  @media (max-width: 640px) { .card { width: 86vw; } }
 
   .card img {
     display: block;
@@ -274,6 +277,15 @@
       <span class="card-open">Open ↗</span>
     </span>
   </a>
+
+  <a class="card b" data-card href="https://andqiu1.github.io/3DSliceAI/pages/index.html" draggable="false">
+    <img src="previews/3dsliceai.jpg" alt="Preview of the 3DSliceAI project page" draggable="false">
+    <span class="card-cap">
+      <span class="card-name">3DSliceAI</span>
+      <span class="card-desc">Infinite textures from a small neural network</span>
+      <span class="card-open">Open ↗</span>
+    </span>
+  </a>
 </section>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/matter-js/0.19.0/matter.min.js"></script>
@@ -336,14 +348,14 @@
     Body.setPosition(floor, { x: W / 2, y: H + T / 2 });
     Body.setPosition(wallL, { x: -T / 2, y: H / 2 - 3000 });
     Body.setPosition(wallR, { x: W + T / 2, y: H / 2 - 3000 });
-    if (mesh) mesh.resize();
+    for (const c of cards) if (c.mesh) c.mesh.resize();
   }
   addEventListener('resize', placeWalls);
 
   const items = [];    // bodies currently in the world
   const overview = []; // every overview body, in the world or parked
   const spawned = [];
-  let card = null, mesh = null;
+  const cards = [];    // project cards, in the world only on the projects tab
   let tab = tabFromHash(), pendingTab = null, busy = false, opening = false;
   let mode = 'free', modeT = 0;
 
@@ -368,7 +380,7 @@
     // q/qv drive a sideways shear, so shapes slosh like liquid after a jolt.
     const it = {
       el, body, w, h, s: 0, sv: 0, n: 0, q: 0, qv: 0, max: .45, gain: 1, pv: { x: 0, y: 0 },
-      home: { x, y, a: 0 }, spawn: false, homing: false, leaving: false, accel: false, blob: false,
+      home: { x, y, a: 0 }, spawn: false, homing: false, leaving: false, accel: false, blob: false, mesh: null,
       ...extra,
     };
     body.plugin.item = it;
@@ -515,8 +527,8 @@
     }
   }
 
-  // ---------- fluid mesh for the project card ----------
-  // The card body stays rigid for collisions; what you see is a 20x20 grid of cells whose
+  // ---------- fluid mesh for the project cards ----------
+  // A card's body stays rigid for collisions; what you see is a 20x20 grid of cells whose
   // corners are offset from their rest positions. Each corner is a damped spring coupled to
   // its neighbours (so ripples travel), every cell pushes back when squeezed (so it bulges
   // like an incompressible liquid), and the body's acceleration is fed in as inertia (so the
@@ -533,7 +545,7 @@
     x.closePath();
   }
 
-  // Snapshot the card's caption layout while it is still in the page flow.
+  // Snapshot a card's caption layout while it is still in the page flow.
   function measureCard(el) {
     const box = el.getBoundingClientRect();
     const rel = sel => {
@@ -836,12 +848,14 @@
     return m;
   }
 
-  function stepMesh(f, now) {
-    if (!mesh) return;
-    const shown = items.includes(card) && !opening;
-    if (shown) mesh.step(f);
-    const alpha = !shown ? 0 : card.leaving ? Math.max(0, 1 - (now - card.leaveT) / 750) : 1;
-    mesh.draw(alpha);
+  function stepMeshes(f, now) {
+    for (const c of cards) {
+      if (!c.mesh) continue;
+      const shown = items.includes(c);
+      if (shown) c.mesh.step(f);
+      const alpha = !shown ? 0 : c.leaving ? Math.max(0, 1 - (now - c.leaveT) / 750) : 1;
+      c.mesh.draw(alpha);
+    }
   }
 
   // ---------- main loop ----------
@@ -853,11 +867,12 @@
     for (let i = 0; i < n; i++) {
       if (mode === 'home') stepHome(now);
       keepInBounds();
+      levelCards();
       Engine.update(engine, dt / n);
     }
     springs(dt / 16.67);
     for (const it of items) render(it);
-    stepMesh(dt / 16.67, now);
+    stepMeshes(dt / 16.67, now);
     requestAnimationFrame(tick);
   }
 
@@ -927,17 +942,32 @@
   }
 
   // ---------- tabs ----------
-  // The card falls in from the top and lands on the floor like everything else.
-  function dropCard() {
-    card.leaving = false;
-    card.body.collisionFilter.mask = 0xFFFFFFFF;
-    Body.setPosition(card.body, { x: W / 2 + rand(-60, 60), y: -card.h * .6 });
-    Body.setAngle(card.body, rand(-.2, .2));
-    Body.setVelocity(card.body, { x: rand(-3, 3), y: 6 });
-    Body.setAngularVelocity(card.body, rand(-.02, .02));
-    card.s = card.sv = card.q = card.qv = 0;
-    enter(card);
-    if (mesh) mesh.reset();
+  // The cards fall in from the top and land on the floor like everything else:
+  // side by side where they fit, otherwise in a stack. Each starts higher than the
+  // last so they never overlap on the way in.
+  function dropCards() {
+    const sideBySide = cards.reduce((sum, c) => sum + c.w, 0) < W;
+    cards.forEach((c, i) => {
+      const x = sideBySide ? W * (i + .5) / cards.length : W / 2;
+      c.body.collisionFilter.mask = 0xFFFFFFFF;
+      Body.setPosition(c.body, { x: x + rand(-10, 10), y: -c.h * (.7 + i * 1.2) });
+      Body.setAngle(c.body, rand(-.05, .05));
+      Body.setVelocity(c.body, { x: rand(-1, 1), y: 6 });
+      Body.setAngularVelocity(c.body, rand(-.004, .004));
+      c.s = c.sv = c.q = c.qv = 0;
+      c.levelUntil = engine.timing.timestamp + 3000;
+      enter(c);
+      if (c.mesh) c.mesh.reset();
+    });
+  }
+
+  // A card that catches a corner at full speed can tip onto its side, where it can't be
+  // read. Pull each one level while it lands, until it settles or someone grabs it.
+  function levelCards() {
+    for (const c of cards) {
+      if (c.leaving || !(c.levelUntil > engine.timing.timestamp)) continue;
+      Body.setAngularVelocity(c.body, Body.getAngularVelocity(c.body) * .9 - c.body.angle * .02);
+    }
   }
 
   function go(t, instant = false) {
@@ -949,7 +979,7 @@
     setTabUI(t);
 
     if (t === 'projects') {
-      const out = items.filter(it => it !== card);
+      const out = items.filter(it => !cards.includes(it));
       mode = 'free';
       if (instant) out.forEach(park);
       else {
@@ -957,9 +987,9 @@
         ring(W / 2, H / 2, Math.max(W, H));
         shake();
       }
-      setTimeout(dropCard, instant ? 0 : 380);
+      setTimeout(dropCards, instant ? 0 : 380);
     } else {
-      if (items.includes(card)) flingAway([card], W / 2, H + 200);
+      flingAway(cards.filter(c => items.includes(c)), W / 2, H + 200);
       const R = Math.hypot(W, H) * .75;
       bringHome(overview, () => {
         const a = rand(0, TAU);
@@ -980,14 +1010,14 @@
   addEventListener('hashchange', () => go(tabFromHash()));
 
   // ---------- opening a project ----------
-  function openProject(url) {
-    if (opening || !items.includes(card)) return;
+  function openProject(c) {
+    if (opening || !items.includes(c)) return;
     opening = true;
     release();
-    park(card);
+    park(c);
     // Hand over from the fluid mesh to the plain card for the expansion.
-    if (mesh) mesh.draw(0);
-    const el = card.el;
+    if (c.mesh) c.mesh.draw(0);
+    const el = c.el;
     el.classList.remove('gone', 'meshed');
     el.classList.add('opening');
     const curve = 'cubic-bezier(.65, 0, .15, 1)';
@@ -998,7 +1028,7 @@
       el.style.borderRadius = '0px';
       el.style.transform = 'translate3d(0px,0px,0) rotate(0rad) scale(1,1) rotate(0rad) skewX(0rad) rotate(0rad)';
     });
-    setTimeout(() => { location.href = url; }, 700);
+    setTimeout(() => { location.href = el.href; }, 700);
   }
 
   // Coming back from the project restores a page frozen mid-expansion; start fresh instead.
@@ -1041,6 +1071,7 @@
       });
       Composite.add(world, drag);
       document.body.classList.add('grabbing');
+      hit.plugin.item.levelUntil = 0;
       hit.plugin.item.sv -= hit.plugin.item.accel ? .04 : .1;
       return;
     }
@@ -1056,14 +1087,16 @@
   let lastMove = null;
   addEventListener('pointermove', e => {
     const p = { x: e.clientX, y: e.clientY };
-    // Moving the mouse across the card stirs the liquid.
-    if (mesh && lastMove && e.pointerType === 'mouse' && !drag && items.includes(card) && !card.leaving &&
-        Query.point([card.body], p).length) {
-      const a = mesh.toLocal(p.x, p.y), b = mesh.toLocal(lastMove.x, lastMove.y);
-      let dx = a.x - b.x, dy = a.y - b.y;
-      const m = Math.hypot(dx, dy);
-      if (m > 40) { dx *= 40 / m; dy *= 40 / m; }
-      mesh.stir(a.x, a.y, dx * .35, dy * .35);
+    // Moving the mouse across a card stirs the liquid.
+    if (lastMove && e.pointerType === 'mouse' && !drag) {
+      for (const c of cards) {
+        if (!c.mesh || c.leaving || !items.includes(c) || !Query.point([c.body], p).length) continue;
+        const a = c.mesh.toLocal(p.x, p.y), b = c.mesh.toLocal(lastMove.x, lastMove.y);
+        let dx = a.x - b.x, dy = a.y - b.y;
+        const m = Math.hypot(dx, dy);
+        if (m > 40) { dx *= 40 / m; dy *= 40 / m; }
+        c.mesh.stir(a.x, a.y, dx * .35, dy * .35);
+      }
     }
     lastMove = p;
     if (!downAt) return;
@@ -1104,15 +1137,6 @@
     });
   }
 
-  const cardEl = document.querySelector('[data-card]');
-  cardEl.addEventListener('click', e => {
-    e.preventDefault();
-    openProject(cardEl.href);
-  });
-  cardEl.addEventListener('pointerenter', e => {
-    if (card && e.pointerType === 'mouse' && !drag) { card.sv += .03; card.qv += rand(-.04, .04); }
-  });
-
   addEventListener('keydown', e => {
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     const focusedControl = document.activeElement && document.activeElement.matches('a, button');
@@ -1121,6 +1145,40 @@
     if (e.key === 'Enter') { e.preventDefault(); return detonate(W / 2, H, 42, Math.max(W, H) * 1.1); }
     if (e.key.length === 1 && e.key !== ' ') { e.preventDefault(); spawnChar(e.key); }
   });
+
+  // ---------- project cards ----------
+  function makeCard(el, rect, metrics) {
+    const c = makeItem(el, rect, { accel: true, blob: true, max: .2, gain: .6 });
+    c.body.restitution = .15;
+    c.body.friction = .6;
+    Body.setDensity(c.body, .0022);
+
+    el.addEventListener('click', e => {
+      e.preventDefault();
+      openProject(c);
+    });
+    el.addEventListener('pointerenter', e => {
+      if (e.pointerType === 'mouse' && !drag) { c.sv += .03; c.qv += rand(-.04, .04); }
+    });
+
+    // Swap the plain card for the fluid mesh once the preview image has loaded.
+    // Without WebGL the plain card keeps its simpler squash-and-shear wobble.
+    // (decode() can stall in background tabs, so wait on the load event instead.)
+    const img = metrics.img;
+    const imgReady = img.complete ? Promise.resolve() : new Promise(r => {
+      img.addEventListener('load', r, { once: true });
+      img.addEventListener('error', r, { once: true });
+    });
+    imgReady.then(() => {
+      c.mesh = createMesh(c, metrics);
+      if (!c.mesh) return;
+      c.s = c.q = 0;
+      render(c);
+      el.classList.add('meshed');
+      c.mesh.reset();
+    });
+    return c;
+  }
 
   // ---------- spill ----------
   const fontsReady = Promise.race([
@@ -1133,33 +1191,13 @@
     const els = [...document.querySelectorAll('.overview .b')];
     const rects = els.map(measure);
     els.forEach((el, i) => overview.push(makeItem(el, rects[i])));
-    const cardMetrics = measureCard(cardEl);
-    card = makeItem(cardEl, measure(cardEl), { accel: true, blob: true, max: .2, gain: .6 });
-    card.body.restitution = .15;
-    card.body.friction = .6;
-    Body.setDensity(card.body, .0022);
+    const cardEls = [...document.querySelectorAll('[data-card]')];
+    const cardRects = cardEls.map(measure), cardMetrics = cardEls.map(measureCard);
+    cardEls.forEach((el, i) => cards.push(makeCard(el, cardRects[i], cardMetrics[i])));
     placeWalls();
 
-    // Swap the plain card for the fluid mesh once the preview image is decoded.
-    // Without WebGL the plain card keeps its simpler squash-and-shear wobble.
-    // (decode() can stall in background tabs, so wait on the load event instead.)
-    const img = cardMetrics.img;
-    const imgReady = img.complete ? Promise.resolve() : new Promise(r => {
-      img.addEventListener('load', r, { once: true });
-      img.addEventListener('error', r, { once: true });
-    });
-    imgReady.then(() => {
-      mesh = createMesh(card, cardMetrics);
-      if (!mesh) return;
-      card.mesh = true;
-      card.s = card.q = 0;
-      render(card);
-      card.el.classList.add('meshed');
-      mesh.reset();
-    });
-
     if (tab === 'projects') {
-      dropCard();
+      dropCards();
     } else {
       overview.forEach(enter);
       engine.gravity.y = 0;
