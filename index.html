@@ -168,7 +168,7 @@
     position: relative;
     display: block;
     flex: none;
-    width: min(560px, 44vw);
+    width: min(560px, 30vw);
     aspect-ratio: 16 / 10;
     border: 1.5px solid var(--ink);
     border-radius: 18px;
@@ -179,7 +179,8 @@
     -webkit-user-drag: none;
   }
 
-  @media (max-width: 640px) { .card { width: 86vw; } }
+  /* Phones stack the cards, so cap the height to keep the whole stack on screen. */
+  @media (max-width: 640px) { .card { width: min(86vw, 40vh); } }
 
   .card img {
     display: block;
@@ -273,7 +274,7 @@
     <img src="previews/treejs.jpg" alt="Preview of the treejs project page" draggable="false">
     <span class="card-cap">
       <span class="card-name">treejs</span>
-      <span class="card-desc">Procedural trees and landscapes for three.js</span>
+      <span class="card-desc">Procedural trees for three.js</span>
       <span class="card-open">Open ↗</span>
     </span>
   </a>
@@ -282,7 +283,16 @@
     <img src="previews/3dsliceai.jpg" alt="Preview of the 3DSliceAI project page" draggable="false">
     <span class="card-cap">
       <span class="card-name">3DSliceAI</span>
-      <span class="card-desc">Infinite textures from a small neural network</span>
+      <span class="card-desc">Endless neural textures</span>
+      <span class="card-open">Open ↗</span>
+    </span>
+  </a>
+
+  <a class="card b" data-card href="/lightjs/" draggable="false">
+    <img src="previews/lightjs.jpg" alt="Preview of the lightjs project page" draggable="false">
+    <span class="card-cap">
+      <span class="card-name">lightjs</span>
+      <span class="card-desc">Light simulation on the GPU</span>
       <span class="card-open">Open ↗</span>
     </span>
   </a>
@@ -944,7 +954,8 @@
   // ---------- tabs ----------
   // The cards fall in from the top and land on the floor like everything else:
   // side by side where they fit, otherwise in a stack. Each starts higher than the
-  // last so they never overlap on the way in.
+  // last so they never overlap on the way in, and barely drifts, since brushing a wall or
+  // a neighbour on the way down tips it over.
   function dropCards() {
     const sideBySide = cards.reduce((sum, c) => sum + c.w, 0) < W;
     cards.forEach((c, i) => {
@@ -952,7 +963,7 @@
       c.body.collisionFilter.mask = 0xFFFFFFFF;
       Body.setPosition(c.body, { x: x + rand(-10, 10), y: -c.h * (.7 + i * 1.2) });
       Body.setAngle(c.body, rand(-.05, .05));
-      Body.setVelocity(c.body, { x: rand(-1, 1), y: 6 });
+      Body.setVelocity(c.body, { x: rand(-.2, .2), y: 6 });
       Body.setAngularVelocity(c.body, rand(-.004, .004));
       c.s = c.sv = c.q = c.qv = 0;
       c.levelUntil = engine.timing.timestamp + 3000;
